@@ -569,7 +569,8 @@ document.addEventListener('visibilitychange',async()=>{
  sync()});
 
 /* ---------- conta e sincronização (Supabase) ---------- */
-const SB_URL='https://tevmzamhuvmqludeiwuk.supabase.co';
+const SB_URL='https://nenbeojrmpgytqjjiwaz.supabase.co';
+try{if((localStorage.getItem(KEY+'-sburl')||'').includes('tevmzamhuvmqludeiwuk')){localStorage.removeItem(KEY+'-sburl');localStorage.removeItem(KEY+'-sbkey')}}catch(e){}
 const SB_KEY=''; /* cole aqui a chave pública (anon) para já vir configurada em todos os aparelhos */
 let sb=null,user=null,syncing=false,again=false,lastSync=0,syncErr='',syncT;
 const sbKey=()=>{if(SB_KEY)return SB_KEY;try{return localStorage.getItem(KEY+'-sbkey')||''}catch(e){return ''}};
