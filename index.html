@@ -639,7 +639,8 @@ function renderAccount(){const A=$('#account');let h='';
   <div class="err" id="serr"></div><div class="row"><button class="btn pri" type="submit">Criar conta</button><button class="btn ghost" type="button" id="tologin">Já tenho conta</button></div></form>`;
  else{h=`<span class="badge"><span class="dot ok"></span>Portal conectado</span><h2>${myNick?'Olá, @'+esc(myNick):'Bem-vindo de volta'}</h2><p class="lead">Conectado como <b>${esc(user.email)}</b>. Tudo o que você muda aqui atravessa para os seus outros aparelhos.</p><p class="sync small" id="syncState"></p>`;
   if(!myNick)h+=`<form id="nform" class="f" style="margin:6px 0 14px"><label class="l" for="nnick">Escolha um apelido para entrar mais fácil da próxima vez</label><div class="row"><input class="inp" id="nnick" autocapitalize="none" spellcheck="false" placeholder="ex: yugo_portal" style="flex:1"><button class="btn pri" type="submit">Salvar apelido</button></div><div class="err" id="nerr">${esc(nickErr)}</div></form>`;
-  h+=`<div class="row"><button class="btn" id="snow" type="button">Sincronizar agora</button><button class="btn ghost" id="aout" type="button">Fechar o portal (sair)</button></div>`}
+  h+=`<div class="row"><button class="btn" id="snow" type="button">Sincronizar agora</button><button class="btn ghost" id="pwtoggle" type="button">Trocar senha</button><button class="btn ghost" id="aout" type="button">Fechar o portal (sair)</button></div>
+  <form id="pwform" hidden style="margin-top:14px"><div class="acc"><div><label class="l" for="np1">Nova senha</label><input class="inp" id="np1" type="password" autocomplete="new-password"></div><div><label class="l" for="np2">Repita a nova senha</label><input class="inp" id="np2" type="password" autocomplete="new-password"></div></div><div class="err" id="pwerr"></div><div class="row"><button class="btn pri" type="submit">Salvar nova senha</button></div></form>`}
  A.innerHTML=h;
  const wait='O portal ainda está carregando… tente de novo em instantes.';
  if($('#tosign'))$('#tosign').onclick=()=>{accMode='signup';syncErr='';renderAccount();$('#snick').focus()};
@@ -672,6 +673,12 @@ function renderAccount(){const A=$('#account');let h='';
   if(error){msg(/duplicate|unique/i.test(error.message)?'Esse apelido já está em uso. Escolha outro.':noSql(error.message)?'Falta rodar o arquivo grimorio-supabase-2-apelido.sql no Supabase.':tr(error.message));return}
   myNick=nick;nickErr='';renderAccount();toast('Apelido salvo ✦')};
  if($('#snow'))$('#snow').onclick=()=>sync();
+ if($('#pwtoggle'))$('#pwtoggle').onclick=()=>{const f=$('#pwform');f.hidden=!f.hidden;if(!f.hidden)$('#np1').focus()};
+ if($('#pwform'))$('#pwform').onsubmit=async e=>{e.preventDefault();const a=$('#np1').value,b=$('#np2').value,msg=t=>$('#pwerr').textContent=t;
+  if(a.length<6){msg('A senha precisa ter pelo menos 6 caracteres.');return}if(a!==b){msg('As duas senhas não são iguais.');return}
+  msg('Salvando…');const {error}=await sb.auth.updateUser({password:a});
+  if(error){msg(/different from the old/i.test(error.message)?'A nova senha é igual à atual.':/reauthentication|recent/i.test(error.message)?'Por segurança, saia e entre de novo antes de trocar a senha.':tr(error.message));return}
+  $('#pwform').hidden=true;$('#np1').value=$('#np2').value='';toast('Senha trocada ✦');pulse($('#portalWrap'))};
  if($('#aout'))$('#aout').onclick=async()=>{await sync();await sb.auth.signOut();user=null;myNick=null;lastSync=0;accMode='login';renderAccount();toast('Portal fechado. Os dados continuam neste aparelho.')};
  renderSyncState()}
 setInterval(()=>{if(user&&!document.hidden)sync()},45000);
