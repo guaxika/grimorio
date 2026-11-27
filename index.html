@@ -573,12 +573,15 @@ const SB_URL='https://tevmzamhuvmqludeiwuk.supabase.co';
 const SB_KEY=''; /* cole aqui a chave pública (anon) para já vir configurada em todos os aparelhos */
 let sb=null,user=null,syncing=false,again=false,lastSync=0,syncErr='',syncT;
 const sbKey=()=>{if(SB_KEY)return SB_KEY;try{return localStorage.getItem(KEY+'-sbkey')||''}catch(e){return ''}};
-const tr=m=>/Invalid login/i.test(m)?'E-mail ou senha incorretos.':/not confirmed/i.test(m)?'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).':/already registered/i.test(m)?'Esse e-mail já tem conta — toque em Entrar.':/Password should/i.test(m)?'A senha precisa ter pelo menos 6 caracteres.':/fetch|network/i.test(m)?'Sem conexão com a internet.':m;
-function loadSb(){if(!sbKey()){renderAccount();return}if(window.supabase){startSb();return}
- const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
- sc.onload=startSb;sc.onerror=()=>{syncErr='Sem internet para conectar à conta.';renderAccount()};document.head.append(sc)}
+const sbUrl=()=>{try{return localStorage.getItem(KEY+'-sburl')||SB_URL}catch(e){return SB_URL}};
+let keyErr='';
+function resetKey(m){try{localStorage.removeItem(KEY+'-sbkey')}catch(e){}sb=null;user=null;keyErr=m||'';syncErr='';renderAccount()}
+const tr=m=>/Invalid API key|No API key|apikey/i.test(m)?(setTimeout(()=>resetKey('O Supabase não aceitou essa chave. Confira se copiou ela inteira (pelo botão de copiar) e se é do mesmo projeto do endereço abaixo.'),1500),'A chave do portal não foi aceita…'):/Invalid login/i.test(m)?'E-mail ou senha incorretos.':/not confirmed/i.test(m)?'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).':/already registered/i.test(m)?'Esse e-mail já tem conta — toque em Entrar.':/Password should/i.test(m)?'A senha precisa ter pelo menos 6 caracteres.':/fetch|network/i.test(m)?'Sem conexão com a internet.':m;
+function loadSb(){if(!sbKey()){renderAccount();return}if(window.supabase){startSb();return}if(document.querySelector('script[data-sb]'))return;
+ const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+ sc.dataset.sb='1';sc.onload=startSb;sc.onerror=()=>{syncErr='Sem internet para conectar à conta.';renderAccount()};document.head.append(sc)}
 async function startSb(){
- try{sb=window.supabase.createClient(SB_URL,sbKey())}catch(e){syncErr='Chave inválida.';renderAccount();return}
+ try{sb=window.supabase.createClient(sbUrl(),sbKey())}catch(e){syncErr='Chave inválida.';renderAccount();return}
  try{const {data}=await sb.auth.getSession();user=data.session?data.session.user:null}catch(e){}
  renderAccount();if(user){sync();ensureNick()}
  sb.auth.onAuthStateChange((ev,ses)=>{const was=user&&user.id;user=ses?ses.user:null;if((user&&user.id)!==was){myNick=null;renderAccount();if(user){sync();ensureNick()}}})}
@@ -624,20 +627,26 @@ async function ensureNick(){
  renderAccount()}
 function renderAccount(){const A=$('#account');let h='';
  const pw=$('#portalWrap');if(pw)pw.classList.toggle('linked',!!user);
- if(!sbKey())h=`<h2>Portal do Grimório</h2><p class="lead">Antes de atravessar, o portal precisa da sua chave pública (anon) do Supabase. É só uma vez em cada aparelho.</p><form id="kform"><label class="l" for="kval">Chave pública</label><input class="inp" id="kval" placeholder="eyJhbGciOi…" autocomplete="off"><div class="row" style="margin-top:12px"><button class="btn pri" type="submit">Ativar o portal</button></div></form>`;
+ if(!sbKey())h=`<h2>Portal do Grimório</h2><p class="lead">Antes de atravessar, o portal precisa da sua chave pública (anon) do Supabase. É só uma vez em cada aparelho.</p><form id="kform"><label class="l" for="kurl">Endereço do projeto (Project URL)</label><input class="inp" id="kurl" value="${esc(sbUrl())}" autocomplete="off" autocapitalize="none" spellcheck="false">
+  <label class="l" for="kval" style="margin-top:10px">Chave pública (publishable ou anon)</label><input class="inp" id="kval" placeholder="sb_publishable_… ou eyJhbGciOi…" autocomplete="off" autocapitalize="none" spellcheck="false">
+  <div class="err">${esc(keyErr)}</div><div class="row"><button class="btn pri" type="submit">Ativar o portal</button></div></form>`;
  else if(!user&&accMode==='login')h=`<h2>Portal do Grimório</h2><p class="lead">Atravesse o portal Eliatrope para levar suas notas, links, fotos e tema para o celular e o computador. O que está trancado continua trancado do outro lado.</p>
   <form id="aform"><div class="acc"><div><label class="l" for="aid">Apelido ou e-mail</label><input class="inp" id="aid" autocomplete="username" autocapitalize="none" spellcheck="false" required></div><div><label class="l" for="apw">Senha</label><input class="inp" id="apw" type="password" autocomplete="current-password" required></div></div>
-  <div class="err" id="aerr">${esc(syncErr)}</div><div class="row"><button class="btn pri" type="submit">Atravessar o portal</button><button class="btn ghost" type="button" id="tosign">Ainda não tenho conta</button></div></form>`;
+  <div class="err" id="aerr">${esc(syncErr)}</div><div class="row"><button class="btn pri" type="submit">Atravessar o portal</button><button class="btn ghost" type="button" id="tosign">Ainda não tenho conta</button><button class="btn ghost" type="button" id="chkey">Trocar chave do portal</button></div></form>`;
  else if(!user)h=`<h2>Criar conta</h2><p class="lead">Escolha um apelido — depois é só entrar com ele e a sua senha.</p>
   <form id="sform"><div class="acc"><div><label class="l" for="snick">Apelido</label><input class="inp" id="snick" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ex: yugo_portal" required></div><div><label class="l" for="sem">E-mail</label><input class="inp" id="sem" type="email" autocomplete="email" required></div><div style="grid-column:1/-1"><label class="l" for="spw">Senha (pelo menos 6 caracteres)</label><input class="inp" id="spw" type="password" autocomplete="new-password" required></div></div>
   <p class="small" style="margin:8px 0 0">Apelido: de 3 a 20 letras, números, ponto, traço ou _ (sem espaço). O e-mail serve para a conta existir e para recuperá-la.</p>
-  <div class="err" id="serr"></div><div class="row"><button class="btn pri" type="submit">Criar conta</button><button class="btn ghost" type="button" id="tologin">Já tenho conta</button></div></form>`;
+  <div class="err" id="serr"></div><div class="row"><button class="btn pri" type="submit">Criar conta</button><button class="btn ghost" type="button" id="tologin">Já tenho conta</button><button class="btn ghost" type="button" id="chkey">Trocar chave do portal</button></div></form>`;
  else{h=`<span class="badge"><span class="dot ok"></span>Portal conectado</span><h2>${myNick?'Olá, @'+esc(myNick):'Bem-vindo de volta'}</h2><p class="lead">Conectado como <b>${esc(user.email)}</b>. Tudo o que você muda aqui atravessa para os seus outros aparelhos.</p><p class="sync small" id="syncState"></p>`;
   if(!myNick)h+=`<form id="nform" class="f" style="margin:6px 0 14px"><label class="l" for="nnick">Escolha um apelido para entrar mais fácil da próxima vez</label><div class="row"><input class="inp" id="nnick" autocapitalize="none" spellcheck="false" placeholder="ex: yugo_portal" style="flex:1"><button class="btn pri" type="submit">Salvar apelido</button></div><div class="err" id="nerr">${esc(nickErr)}</div></form>`;
   h+=`<div class="row"><button class="btn" id="snow" type="button">Sincronizar agora</button><button class="btn ghost" id="aout" type="button">Fechar o portal (sair)</button></div>`}
  A.innerHTML=h;
  const wait='O portal ainda está carregando… tente de novo em instantes.';
- if($('#kform'))$('#kform').onsubmit=e=>{e.preventDefault();const v=$('#kval').value.trim();if(v.length<20){toast('Essa chave parece incompleta');return}try{localStorage.setItem(KEY+'-sbkey',v)}catch(_){}syncErr='';loadSb();toast('Portal ativado ✦')};
+ if($('#kform'))$('#kform').onsubmit=e=>{e.preventDefault();const v=$('#kval').value.trim().replace(/\s+/g,'');let u=$('#kurl').value.trim().replace(/\/+$/,'');
+  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(u)){keyErr='O endereço deve ser parecido com https://abcdefgh.supabase.co';renderAccount();return}
+  if(v.length<20){keyErr='Essa chave parece incompleta. Copie pelo botão de copiar do Supabase.';renderAccount();return}
+  try{localStorage.setItem(KEY+'-sbkey',v);localStorage.setItem(KEY+'-sburl',u)}catch(_){}keyErr='';syncErr='';sb=null;loadSb();toast('Portal ativado ✦')};
+ if($('#chkey'))$('#chkey').onclick=()=>resetKey('');
  if($('#tosign'))$('#tosign').onclick=()=>{accMode='signup';syncErr='';renderAccount();$('#snick').focus()};
  if($('#tologin'))$('#tologin').onclick=()=>{accMode='login';renderAccount();$('#aid').focus()};
  if($('#aform')){const msg=t=>$('#aerr').textContent=t;
