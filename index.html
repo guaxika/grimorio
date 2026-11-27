@@ -88,6 +88,12 @@ label.l{display:block;font-size:13px;font-weight:700;color:var(--muted);margin:0
 .body h2{font-family:Cinzel,Georgia,serif;font-size:24px;margin:.6em 0 .3em}
 .body h3{font-family:Cinzel,Georgia,serif;font-size:19px;margin:.6em 0 .3em}
 .body p{margin:.3em 0}
+.body img{display:block;max-width:100%;height:auto;margin:12px 0;border-radius:12px;border:1px solid var(--line);box-shadow:0 8px 22px -14px var(--deep);cursor:pointer}
+.body img.sel{outline:3px solid var(--accent);box-shadow:0 0 18px var(--glow)}
+.body.drop{outline:2px dashed var(--accent);outline-offset:6px;border-radius:8px}
+.tb svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;vertical-align:middle}
+.imgbar{display:none;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+.imgbar.on{display:flex}
 .foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:10px}
 .back{display:none}
 .empty{padding:40px 20px;text-align:center;color:var(--muted)}
@@ -271,7 +277,7 @@ let S;
 try{S=JSON.parse(localStorage.getItem(KEY))||seed()}catch(e){S=seed()}
 S=Object.assign(seed(),S);
 let storageOk=true,saveT;
-const save=(quiet)=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S));storageOk=true;const el=$('#saving');if(el)el.textContent='Salvo ✓'}catch(e){storageOk=false;toast('Não foi possível salvar neste navegador')}},quiet?400:0)};
+const save=(quiet)=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S));storageOk=true;const el=$('#saving');if(el)el.textContent='Salvo ✓'}catch(e){storageOk=false;toast('Espaço do navegador cheio — remova algumas fotos para continuar salvando')}},quiet?400:0)};
 const toast=t=>{const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),1800)};
 const pulse=el=>{if(!el)return;el.classList.remove('glow');void el.offsetWidth;el.classList.add('glow')};
 const ask=t=>new Promise(r=>{$('#mtext').textContent=t;$('#modal').classList.add('on');$('#myes').focus();const done=v=>{$('#modal').classList.remove('on');$('#myes').onclick=$('#mno').onclick=null;r(v)};$('#myes').onclick=()=>done(true);$('#mno').onclick=()=>done(false)});
@@ -320,8 +326,10 @@ function renderEditor(){
  <div class="tools" role="toolbar" aria-label="Formatação">
   <button class="tb" data-c="bold" title="Negrito"><b>N</b></button><button class="tb" data-c="italic" title="Itálico"><i>I</i></button><button class="tb" data-c="underline" title="Sublinhado"><u>S</u></button>
   <button class="tb" data-c="h2" title="Título grande">T1</button><button class="tb" data-c="h3" title="Subtítulo">T2</button><button class="tb" data-c="p" title="Texto normal">¶</button>
-  <button class="tb" data-c="insertUnorderedList" title="Lista com marcadores">• —</button><button class="tb" data-c="insertOrderedList" title="Lista numerada">1.</button><button class="tb" data-c="removeFormat" title="Limpar formatação">⌫</button></div>
- <div class="body" id="nb" contenteditable="true" data-ph="Escreva aqui seus feitiços e pensamentos…">${n.html}</div>
+  <button class="tb" data-c="insertUnorderedList" title="Lista com marcadores">• —</button><button class="tb" data-c="insertOrderedList" title="Lista numerada">1.</button><button class="tb" data-c="img" title="Inserir foto" aria-label="Inserir foto"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg></button><button class="tb" data-c="removeFormat" title="Limpar formatação">⌫</button>
+  <input type="file" id="nimg" accept="image/*" multiple hidden></div>
+ <div class="imgbar" id="imgbar">Foto selecionada: <button class="btn ghost" id="imgSmall" type="button" style="min-height:36px">Pequena</button><button class="btn ghost" id="imgFull" type="button" style="min-height:36px">Largura total</button><button class="btn ghost danger" id="imgDel" type="button" style="min-height:36px">Remover foto</button></div>
+ <div class="body" id="nb" contenteditable="true" data-ph="Escreva aqui seus feitiços e pensamentos…">${n.html.replace(/ class="sel"/g,'')}</div>
  <div class="foot"><span id="saving">Salvo ✓</span><span>Criada em ${new Date(n.created).toLocaleDateString('pt-BR')}</span><button class="btn ghost danger" id="ndel" type="button">Excluir nota</button></div>`;
  const touch=()=>{n.updated=now();$('#saving').textContent='Salvando…';save(true);renderListSoon()};
  $('#nt').oninput=e=>{n.title=e.target.value;touch()};
@@ -330,9 +338,37 @@ function renderEditor(){
  $('#nfold').onchange=e=>{if(e.target.value==='__new'){$('#newFolder').hidden=false;$('#nfname').focus();e.target.value=n.folder;return}n.folder=e.target.value;touch()};
  $('#nfok').onclick=()=>{const v=$('#nfname').value.trim();if(!v)return;if(!S.folders.includes(v))S.folders.push(v);n.folder=v;touch();renderEditor();renderList();toast('Pasta criada')};
  const nb=$('#nb');nb.oninput=()=>{n.html=nb.innerHTML;touch()};
- nb.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'))};
+ /* fotos */
+ let range=null,selImg=null;
+ const keepRange=()=>{const s=getSelection();if(s.rangeCount&&nb.contains(s.anchorNode))range=s.getRangeAt(0).cloneRange()};
+ nb.addEventListener('keyup',keepRange);nb.addEventListener('mouseup',keepRange);nb.addEventListener('focus',keepRange);
+ const insertImgs=async files=>{
+  const imgs=[...files].filter(f=>f.type.startsWith('image/'));if(!imgs.length)return;
+  toast('Adicionando foto…');
+  for(const f of imgs){let src;try{src=await shrink(f,1000,.78)}catch(_){toast('Não consegui ler essa imagem');continue}
+   const im=document.createElement('img');im.src=src;im.alt='';
+   const p=document.createElement('p');p.innerHTML='<br>';
+   if(range&&nb.contains(range.startContainer)){range.deleteContents();range.insertNode(p);range.insertNode(im)}else{nb.append(im,p)}
+   range=document.createRange();range.setStart(p,0);range.collapse(true);}
+  const s=getSelection();s.removeAllRanges();s.addRange(range);
+  n.html=nb.innerHTML;n.updated=now();save();renderListSoon();pulse(nb);toast('Foto adicionada ✦')};
+ $('#nimg').onchange=e=>{insertImgs(e.target.files);e.target.value=''};
+ nb.onpaste=e=>{const cd=e.clipboardData||window.clipboardData;const files=[...(cd.files||[])];e.preventDefault();
+  if(files.some(f=>f.type.startsWith('image/'))){keepRange();insertImgs(files)}else document.execCommand('insertText',false,cd.getData('text/plain'))};
+ nb.ondragover=e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();nb.classList.add('drop')}};
+ nb.ondragleave=()=>nb.classList.remove('drop');
+ nb.ondrop=e=>{nb.classList.remove('drop');if(!e.dataTransfer.files.length)return;e.preventDefault();
+  const r=document.caretRangeFromPoint?document.caretRangeFromPoint(e.clientX,e.clientY):null;if(r&&nb.contains(r.startContainer))range=r;insertImgs(e.dataTransfer.files)};
+ const pickImg=im=>{nb.querySelectorAll('img.sel').forEach(x=>x.classList.remove('sel'));selImg=im;if(im)im.classList.add('sel');$('#imgbar').classList.toggle('on',!!im)};
+ nb.onclick=e=>pickImg(e.target.tagName==='IMG'?e.target:null);
+ const imgDone=()=>{pickImg(null);n.html=nb.innerHTML;touch()};
+ $('#imgSmall').onclick=()=>{if(selImg){selImg.style.maxWidth='280px';imgDone()}};
+ $('#imgFull').onclick=()=>{if(selImg){selImg.style.maxWidth='';imgDone()}};
+ $('#imgDel').onclick=()=>{if(selImg){selImg.remove();imgDone();toast('Foto removida')}};
  ed.querySelector('.tools').onmousedown=e=>e.preventDefault();
- ed.querySelector('.tools').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;const c=b.dataset.c;nb.focus();
+ ed.querySelector('.tools').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;const c=b.dataset.c;
+  if(c==='img'){keepRange();$('#nimg').click();return}
+  nb.focus();
   if(['h2','h3','p'].includes(c))document.execCommand('formatBlock',false,'<'+c+'>');else document.execCommand(c,false,null);n.html=nb.innerHTML;touch()};
  $('#ndel').onclick=async()=>{if(!await ask('Excluir a nota "'+(n.title||'Sem título')+'"? Isso não pode ser desfeito.'))return;S.notes=S.notes.filter(x=>x.id!==n.id);cur=null;save();$('#notesWrap').classList.remove('editing');renderEditor();renderList();toast('Nota excluída')};
  $('#nback').onclick=()=>{$('#notesWrap').classList.remove('editing');renderList()};
@@ -387,7 +423,7 @@ function renderProfile(){
 }
 $('#fn').oninput=e=>{S.profile.name=e.target.value;save(true);renderProfile()};
 $('#fb').oninput=e=>{S.profile.bio=e.target.value;save(true);renderProfile()};
-const shrink=(file,max)=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.85))};im.onerror=no;im.src=r.result};r.onerror=no;r.readAsDataURL(file)});
+const shrink=(file,max,q=.85)=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',q))};im.onerror=no;im.src=r.result};r.onerror=no;r.readAsDataURL(file)});
 $('#fav').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{S.profile.avatar=await shrink(f,320);save();renderProfile();pulse($('.pav'));toast('Avatar atualizado')}catch(_){toast('Não consegui ler essa imagem')}e.target.value=''};
 $('#fban').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{S.profile.banner=await shrink(f,1400);save();renderProfile();pulse($('#banner'));toast('Banner atualizado')}catch(_){toast('Não consegui ler essa imagem')}e.target.value=''};
 $('#rmimg').onclick=()=>{S.profile.avatar='';S.profile.banner='';save();renderProfile();toast('Imagens removidas')};
