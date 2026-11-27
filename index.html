@@ -580,8 +580,8 @@ function loadSb(){if(!sbKey()){renderAccount();return}if(window.supabase){startS
 async function startSb(){
  try{sb=window.supabase.createClient(SB_URL,sbKey())}catch(e){syncErr='Chave inválida.';renderAccount();return}
  try{const {data}=await sb.auth.getSession();user=data.session?data.session.user:null}catch(e){}
- renderAccount();if(user)sync();
- sb.auth.onAuthStateChange((ev,ses)=>{const was=user&&user.id;user=ses?ses.user:null;if((user&&user.id)!==was){renderAccount();if(user)sync()}})}
+ renderAccount();if(user){sync();ensureNick()}
+ sb.auth.onAuthStateChange((ev,ses)=>{const was=user&&user.id;user=ses?ses.user:null;if((user&&user.id)!==was){myNick=null;renderAccount();if(user){sync();ensureNick()}}})}
 function queueSync(){if(!user)return;clearTimeout(syncT);syncT=setTimeout(sync,2500)}
 function mergeData(L,R){
  const del=Object.assign({},L.deleted||{});for(const k in R.deleted||{})del[k]=Math.max(del[k]||0,R.deleted[k]);L.deleted=del;
@@ -609,23 +609,66 @@ function refreshAfterSync(){const a=document.activeElement;applyTheme();renderPr
 function renderSyncState(){const st=syncing?['busy','Sincronizando…']:syncErr?['bad',syncErr]:lastSync?['ok','Sincronizado às '+new Date(lastSync).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})]:['','Conectando…'];
  const el=$('#syncState');if(el)el.innerHTML=`<span class="dot ${st[0]}"></span><span>${esc(st[1])}</span>`;
  const m=$('#meSync');if(m)m.textContent=user?(syncErr?'Erro ao sincronizar':syncing?'Sincronizando…':'Sincronizado na nuvem'):'Só neste aparelho'}
+let myNick=null,accMode='login',nickErr='';
+const NICK=/^[A-Za-z0-9_.-]{3,20}$/;
+const PEND=KEY+'-apelido-pendente';
+const noSql=m=>/function|grimorio_apelido|schema cache|does not exist/i.test(m||'');
+async function ensureNick(){
+ if(!sb||!user){myNick=null;return}
+ const {data,error}=await sb.from('grimorio_apelidos').select('apelido').eq('user_id',user.id).maybeSingle();
+ if(error){nickErr=noSql(error.message)?'Falta rodar o arquivo grimorio-supabase-2-apelido.sql no Supabase.':tr(error.message);renderAccount();return}
+ nickErr='';
+ if(data)myNick=data.apelido;
+ else{let p='';try{p=localStorage.getItem(PEND)||''}catch(e){}
+  if(p){const r=await sb.from('grimorio_apelidos').insert({user_id:user.id,apelido:p});if(!r.error){myNick=p;try{localStorage.removeItem(PEND)}catch(e){}}}}
+ renderAccount()}
 function renderAccount(){const A=$('#account');let h='';
  const pw=$('#portalWrap');if(pw)pw.classList.toggle('linked',!!user);
  if(!sbKey())h=`<h2>Portal do Grimório</h2><p class="lead">Antes de atravessar, o portal precisa da sua chave pública (anon) do Supabase. É só uma vez em cada aparelho.</p><form id="kform"><label class="l" for="kval">Chave pública</label><input class="inp" id="kval" placeholder="eyJhbGciOi…" autocomplete="off"><div class="row" style="margin-top:12px"><button class="btn pri" type="submit">Ativar o portal</button></div></form>`;
- else if(!user)h=`<h2>Portal do Grimório</h2><p class="lead">Atravesse o portal Eliatrope para levar suas notas, links, fotos e tema para o celular e o computador. O que está trancado continua trancado do outro lado.</p>
-  <form id="aform"><div class="acc"><div><label class="l" for="aem">E-mail</label><input class="inp" id="aem" type="email" autocomplete="email" required></div><div><label class="l" for="apw">Senha</label><input class="inp" id="apw" type="password" autocomplete="current-password" required></div></div>
-  <div class="err" id="aerr">${esc(syncErr)}</div><div class="row"><button class="btn pri" type="submit">Atravessar o portal</button><button class="btn" type="button" id="asign">Criar conta</button></div></form>`;
- else h=`<span class="badge"><span class="dot ok"></span>Portal conectado</span><h2>Bem-vindo de volta</h2><p class="lead">Conectado como <b>${esc(user.email)}</b>. Tudo o que você muda aqui atravessa para os seus outros aparelhos.</p><p class="sync small" id="syncState"></p><div class="row"><button class="btn" id="snow" type="button">Sincronizar agora</button><button class="btn ghost" id="aout" type="button">Fechar o portal (sair)</button></div>`;
+ else if(!user&&accMode==='login')h=`<h2>Portal do Grimório</h2><p class="lead">Atravesse o portal Eliatrope para levar suas notas, links, fotos e tema para o celular e o computador. O que está trancado continua trancado do outro lado.</p>
+  <form id="aform"><div class="acc"><div><label class="l" for="aid">Apelido ou e-mail</label><input class="inp" id="aid" autocomplete="username" autocapitalize="none" spellcheck="false" required></div><div><label class="l" for="apw">Senha</label><input class="inp" id="apw" type="password" autocomplete="current-password" required></div></div>
+  <div class="err" id="aerr">${esc(syncErr)}</div><div class="row"><button class="btn pri" type="submit">Atravessar o portal</button><button class="btn ghost" type="button" id="tosign">Ainda não tenho conta</button></div></form>`;
+ else if(!user)h=`<h2>Criar conta</h2><p class="lead">Escolha um apelido — depois é só entrar com ele e a sua senha.</p>
+  <form id="sform"><div class="acc"><div><label class="l" for="snick">Apelido</label><input class="inp" id="snick" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ex: yugo_portal" required></div><div><label class="l" for="sem">E-mail</label><input class="inp" id="sem" type="email" autocomplete="email" required></div><div style="grid-column:1/-1"><label class="l" for="spw">Senha (pelo menos 6 caracteres)</label><input class="inp" id="spw" type="password" autocomplete="new-password" required></div></div>
+  <p class="small" style="margin:8px 0 0">Apelido: de 3 a 20 letras, números, ponto, traço ou _ (sem espaço). O e-mail serve para a conta existir e para recuperá-la.</p>
+  <div class="err" id="serr"></div><div class="row"><button class="btn pri" type="submit">Criar conta</button><button class="btn ghost" type="button" id="tologin">Já tenho conta</button></div></form>`;
+ else{h=`<span class="badge"><span class="dot ok"></span>Portal conectado</span><h2>${myNick?'Olá, @'+esc(myNick):'Bem-vindo de volta'}</h2><p class="lead">Conectado como <b>${esc(user.email)}</b>. Tudo o que você muda aqui atravessa para os seus outros aparelhos.</p><p class="sync small" id="syncState"></p>`;
+  if(!myNick)h+=`<form id="nform" class="f" style="margin:6px 0 14px"><label class="l" for="nnick">Escolha um apelido para entrar mais fácil da próxima vez</label><div class="row"><input class="inp" id="nnick" autocapitalize="none" spellcheck="false" placeholder="ex: yugo_portal" style="flex:1"><button class="btn pri" type="submit">Salvar apelido</button></div><div class="err" id="nerr">${esc(nickErr)}</div></form>`;
+  h+=`<div class="row"><button class="btn" id="snow" type="button">Sincronizar agora</button><button class="btn ghost" id="aout" type="button">Fechar o portal (sair)</button></div>`}
  A.innerHTML=h;
+ const wait='O portal ainda está carregando… tente de novo em instantes.';
  if($('#kform'))$('#kform').onsubmit=e=>{e.preventDefault();const v=$('#kval').value.trim();if(v.length<20){toast('Essa chave parece incompleta');return}try{localStorage.setItem(KEY+'-sbkey',v)}catch(_){}syncErr='';loadSb();toast('Portal ativado ✦')};
+ if($('#tosign'))$('#tosign').onclick=()=>{accMode='signup';syncErr='';renderAccount();$('#snick').focus()};
+ if($('#tologin'))$('#tologin').onclick=()=>{accMode='login';renderAccount();$('#aid').focus()};
  if($('#aform')){const msg=t=>$('#aerr').textContent=t;
-  $('#aform').onsubmit=async e=>{e.preventDefault();if(!sb){msg('O portal ainda está carregando… tente de novo em instantes.');return}msg('Abrindo o portal…');
-   const {error}=await sb.auth.signInWithPassword({email:$('#aem').value.trim(),password:$('#apw').value});if(error)msg(tr(error.message));else{toast('Você atravessou o portal ✦');pulse($('#portalWrap'))}};
-  $('#asign').onclick=async()=>{if(!sb){msg('O portal ainda está carregando… tente de novo em instantes.');return}const em=$('#aem').value.trim(),pw=$('#apw').value;
-   if(!em||pw.length<6){msg('Preencha o e-mail e uma senha com pelo menos 6 caracteres.');return}msg('Criando sua conta…');
-   const {data,error}=await sb.auth.signUp({email:em,password:pw});if(error)msg(tr(error.message));else if(!data.session)msg('Conta criada! Abra o link enviado ao seu e-mail e depois toque em Atravessar o portal.');else{toast('Conta criada ✦');pulse($('#portalWrap'))}}}
+  $('#aform').onsubmit=async e=>{e.preventDefault();if(!sb){msg(wait);return}
+   const id=$('#aid').value.trim().replace(/^@/,''),pw=$('#apw').value;let email=id;msg('Abrindo o portal…');
+   if(!id.includes('@')){const {data,error}=await sb.rpc('grimorio_email_login',{p_apelido:id,p_senha:pw});
+    if(error){msg(noSql(error.message)?'Entrar por apelido ainda não está ativado: rode o arquivo grimorio-supabase-2-apelido.sql no Supabase. Por enquanto, use o e-mail.':tr(error.message));return}
+    if(!data){msg('Apelido ou senha incorretos.');return}email=data}
+   const {error}=await sb.auth.signInWithPassword({email,password:pw});
+   if(error)msg(id.includes('@')?tr(error.message):/Invalid login/i.test(error.message)?'Apelido ou senha incorretos.':tr(error.message));else{toast('Você atravessou o portal ✦');pulse($('#portalWrap'))}}}
+ if($('#sform')){const msg=t=>$('#serr').textContent=t;
+  $('#sform').onsubmit=async e=>{e.preventDefault();if(!sb){msg(wait);return}
+   const nick=$('#snick').value.trim().replace(/^@/,''),em=$('#sem').value.trim(),pw=$('#spw').value;
+   if(!NICK.test(nick)){msg('Apelido inválido: use de 3 a 20 letras, números, ponto, traço ou _ (sem espaço).');return}
+   if(pw.length<6){msg('A senha precisa ter pelo menos 6 caracteres.');return}
+   msg('Conferindo o apelido…');
+   const {data:free,error:fe}=await sb.rpc('grimorio_apelido_livre',{p_apelido:nick});
+   if(fe){msg(noSql(fe.message)?'Falta rodar o arquivo grimorio-supabase-2-apelido.sql no Supabase.':tr(fe.message));return}
+   if(!free){msg('Esse apelido já está em uso. Escolha outro.');return}
+   msg('Criando sua conta…');try{localStorage.setItem(PEND,nick)}catch(_){}
+   const {data,error}=await sb.auth.signUp({email:em,password:pw});
+   if(error){msg(tr(error.message));return}
+   if(!data.session){accMode='login';renderAccount();$('#aerr').textContent='Conta criada! Abra o link enviado ao seu e-mail e depois entre com seu apelido e senha.';return}
+   toast('Conta criada ✦');pulse($('#portalWrap'))}}
+ if($('#nform'))$('#nform').onsubmit=async e=>{e.preventDefault();const nick=$('#nnick').value.trim().replace(/^@/,''),msg=t=>$('#nerr').textContent=t;
+  if(!NICK.test(nick)){msg('Apelido inválido: use de 3 a 20 letras, números, ponto, traço ou _ (sem espaço).');return}
+  const {error}=await sb.from('grimorio_apelidos').insert({user_id:user.id,apelido:nick});
+  if(error){msg(/duplicate|unique/i.test(error.message)?'Esse apelido já está em uso. Escolha outro.':noSql(error.message)?'Falta rodar o arquivo grimorio-supabase-2-apelido.sql no Supabase.':tr(error.message));return}
+  myNick=nick;nickErr='';renderAccount();toast('Apelido salvo ✦')};
  if($('#snow'))$('#snow').onclick=()=>sync();
- if($('#aout'))$('#aout').onclick=async()=>{await sync();await sb.auth.signOut();user=null;lastSync=0;renderAccount();toast('Portal fechado. Os dados continuam neste aparelho.')};
+ if($('#aout'))$('#aout').onclick=async()=>{await sync();await sb.auth.signOut();user=null;myNick=null;lastSync=0;accMode='login';renderAccount();toast('Portal fechado. Os dados continuam neste aparelho.')};
  renderSyncState()}
 setInterval(()=>{if(user&&!document.hidden)sync()},45000);
 
