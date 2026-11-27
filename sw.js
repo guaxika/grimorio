@@ -1,10 +1,10 @@
 // Grimório Pessoal — service worker: abre o site mesmo sem internet.
 // Sempre tenta buscar a versão mais nova; se estiver sem internet, usa a cópia guardada.
 const CACHE = 'grimorio-v1';
-const BASE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const BASE = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(BASE.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
